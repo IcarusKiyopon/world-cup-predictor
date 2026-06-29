@@ -1,0 +1,100 @@
+import pandas as pd
+import xgboost as xgb
+import numpy as np
+
+print("🏆 Initializing 10,000-Iteration Monte Carlo World Cup Simulator...\n")
+
+try:
+    # 1. Load the AI Brains and the Team Stats
+    model_home = xgb.XGBRegressor()
+    model_home.load_model("data/model_home.json")
+    
+    model_away = xgb.XGBRegressor()
+    model_away.load_model("data/model_away.json")
+    
+    master_teams = pd.read_csv("data/master_team_features.csv")
+    
+    # 2. Define the Match Engine
+    def simulate_match(team_a, team_b):
+        """Uses AI to predict xG, then uses Poisson math to simulate the actual score"""
+        stats_a = master_teams[master_teams['team_name'] == team_a].iloc[0]
+        stats_b = master_teams[master_teams['team_name'] == team_b].iloc[0]
+        
+        features = pd.DataFrame([{
+            'home_overall': stats_a['overall'], 'home_attack': stats_a['attack'], 
+            'home_midfield': stats_a['midfield'], 'home_defence': stats_a['defence'], 
+            'home_prestige': stats_a['international_prestige'], 'home_elo': stats_a['rating'],
+            'away_overall': stats_b['overall'], 'away_attack': stats_b['attack'], 
+            'away_midfield': stats_b['midfield'], 'away_defence': stats_b['defence'], 
+            'away_prestige': stats_b['international_prestige'], 'away_elo': stats_b['rating']
+        }])
+        
+        xg_a = max(0.1, model_home.predict(features)[0])
+        xg_b = max(0.1, model_away.predict(features)[0])
+        
+        goals_a = np.random.poisson(xg_a)
+        goals_b = np.random.poisson(xg_b)
+        
+        if goals_a > goals_b: return team_a
+        elif goals_b > goals_a: return team_b
+        else: return team_a if np.random.rand() > 0.5 else team_b
+
+    # 🔥 THE FIX: Dynamically seed the Top 16 Teams based on current ELO!
+    print("📊 Seeding the Top 16 Teams automatically from the database...")
+    top_16_teams = master_teams.nlargest(16, 'rating')['team_name'].tolist()
+    
+    # Create standard tournament matchups (Rank 1 vs Rank 16, Rank 2 vs Rank 15, etc.)
+    round_of_16 = [
+        (top_16_teams[0], top_16_teams[15]),
+        (top_16_teams[1], top_16_teams[14]),
+        (top_16_teams[2], top_16_teams[13]),
+        (top_16_teams[3], top_16_teams[12]),
+        (top_16_teams[4], top_16_teams[11]),
+        (top_16_teams[5], top_16_teams[10]),
+        (top_16_teams[6], top_16_teams[9]),
+        (top_16_teams[7], top_16_teams[8])
+    ]
+    
+    # 4. Run the Monte Carlo Simulation
+    simulations = 10000
+    championships = {team: 0 for team in top_16_teams}
+    
+    for i in range(simulations):
+        # Quarter-Finals
+        qf1 = simulate_match(round_of_16[0][0], round_of_16[0][1])
+        qf2 = simulate_match(round_of_16[1][0], round_of_16[1][1])
+        qf3 = simulate_match(round_of_16[2][0], round_of_16[2][1])
+        qf4 = simulate_match(round_of_16[3][0], round_of_16[3][1])
+        qf5 = simulate_match(round_of_16[4][0], round_of_16[4][1])
+        qf6 = simulate_match(round_of_16[5][0], round_of_16[5][1])
+        qf7 = simulate_match(round_of_16[6][0], round_of_16[6][1])
+        qf8 = simulate_match(round_of_16[7][0], round_of_16[7][1])
+        
+        # Semi-Finals
+        sf1 = simulate_match(qf1, qf2)
+        sf2 = simulate_match(qf3, qf4)
+        sf3 = simulate_match(qf5, qf6)
+        sf4 = simulate_match(qf7, qf8)
+        
+        # Finals
+        finalist_1 = simulate_match(sf1, sf2)
+        finalist_2 = simulate_match(sf3, sf4)
+        
+        # Champion
+        champion = simulate_match(finalist_1, finalist_2)
+        championships[champion] += 1
+        
+        if (i + 1) % 2000 == 0:
+            print(f"⚙️ Completed {i + 1} simulations...")
+
+    # 5. Display the Results
+    print("\n🌍 FINAL TOURNAMENT WIN PROBABILITIES (After 10,000 Alternate Universes):")
+    sorted_champs = sorted(championships.items(), key=lambda x: x[1], reverse=True)
+    
+    for team, wins in sorted_champs:
+        if wins > 0:
+            prob = (wins / simulations) * 100
+            print(f" - {team}: {prob:.2f}% ({wins} wins)")
+
+except Exception as e:
+    print(f"❌ Error during simulation: {e}")
